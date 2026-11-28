@@ -227,7 +227,7 @@ export class SaasRequestsComponent implements OnInit {
       'Activar Negocio'
     );
 
-    if (confirm) {
+    if (confirm.isConfirmed) {
       this.isLoading.set(true);
       this.superAdminService.approveBusinessRequest(request.id).subscribe({
         next: () => {

@@ -548,10 +548,10 @@ export class SaasPackagesComponent implements OnInit {
       pkg.isActive 
         ? 'El plan dejará de estar disponible para nuevas suscripciones.' 
         : 'El plan volverá a estar operativo en el sistema.',
-      pkg.isActive ? 'warning' : 'info'
+      pkg.isActive ? 'Desactivar plan' : 'Activar plan'
     );
 
-    if (confirm) {
+    if (confirm.isConfirmed) {
       this.saasService.updatePackage(pkg.id, { isActive: !pkg.isActive }).subscribe({
         next: () => {
           this.notificationService.success('¡Estado Actualizado!', `El plan ahora está ${!pkg.isActive ? 'activo' : 'inactivo'}.`);
