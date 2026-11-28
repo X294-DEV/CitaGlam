@@ -47,6 +47,8 @@ export interface AvailabilityRequest {
   branchId: UUID;
   serviceId: UUID;
   date: LocalDate;
+  /** Solo con JWT ADMIN/STAFF: excluye una cita de su tenant y sucursal. */
+  excludeAppointmentId?: UUID;
 }
 export interface AvailabilitySlot {
   startTime: ISODateTime;
@@ -69,6 +71,8 @@ export interface CreatePublicAppointmentRequest {
   clientInfo: CustomerInput;
   /** Confirmación expresa en ESTA reserva, nunca dentro de Customer. */
   termsAccepted: true;
+  /** Token de Cloudflare Turnstile. Obligatorio si el servidor tiene clave secreta configurada. */
+  turnstileToken?: string;
   notes?: string;
 }
 export interface RescheduleAppointmentRequest {
