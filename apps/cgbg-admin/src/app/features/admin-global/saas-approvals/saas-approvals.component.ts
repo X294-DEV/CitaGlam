@@ -493,10 +493,10 @@ export class SaasApprovalsComponent implements OnInit {
     const confirm = await this.notificationService.confirm(
       `¿Aprobar pago de ${p.tenant.name}?`,
       `Se activarán ${p.monthsCount} meses del plan ${p.package.name}.`,
-      'info',
+      'Aprobar pago',
     );
 
-    if (confirm) {
+    if (confirm.isConfirmed) {
       this.loadingId.set(p.id);
       this.saasService.approveSubscription(p.id).subscribe({
         next: () => {
