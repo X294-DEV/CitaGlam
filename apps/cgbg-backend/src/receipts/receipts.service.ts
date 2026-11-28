@@ -17,11 +17,14 @@ export class ReceiptsService {
 
     const appointment = await this.prisma.appointment.findUnique({
       where: { id: appointmentId },
-      include: {
-        tenant: true,
-        service: true,
-        branch: true,
-        payment: true,
+      select: {
+        id: true,
+        startTime: true,
+        status: true,
+        tenant: { select: { name: true } },
+        service: { select: { name: true, price: true } },
+        branch: { select: { name: true, timezone: true } },
+        payment: { select: { amount: true } },
       },
     });
 
@@ -34,7 +37,8 @@ export class ReceiptsService {
       tenantName: appointment.tenant.name,
       serviceName: appointment.service.name,
       branchName: appointment.branch.name,
-      amount: appointment.payment?.amount || appointment.service.price,
+      timezone: appointment.branch.timezone,
+      amount: appointment.payment?.amount ?? appointment.service.price,
       startTime: appointment.startTime,
       status: appointment.status,
     };
