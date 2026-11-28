@@ -5,6 +5,7 @@ import { Observable } from 'rxjs';
 import type {
   AppointmentDto,
   AppointmentStatus as ContractAppointmentStatus,
+  AvailabilityRequest,
   AvailabilityResponse,
   CreateAppointmentRequest,
   RescheduleAppointmentRequest,
@@ -65,9 +66,10 @@ export class AppointmentService {
     return this.http.delete<Appointment>(`${this.apiUrl}/${id}`);
   }
 
-  getAvailability(branchId: string, serviceId: string, date: string): Observable<AvailabilityResponse> {
+  /** `excludeAppointmentId` solo al reprogramar: el backend (con JWT del panel) libera el horario de esa cita. */
+  getAvailability({ branchId, serviceId, date, excludeAppointmentId }: AvailabilityRequest): Observable<AvailabilityResponse> {
     return this.http.get<AvailabilityResponse>(`${this.apiUrl}/available`, {
-      params: { branchId, serviceId, date }
+      params: { branchId, serviceId, date, ...(excludeAppointmentId ? { excludeAppointmentId } : {}) }
     });
   }
 }
