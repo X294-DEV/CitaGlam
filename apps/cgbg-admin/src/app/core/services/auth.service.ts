@@ -1,6 +1,6 @@
 import { Injectable, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { tap, throwError, Observable } from 'rxjs';
+import { tap, throwError, Observable, finalize, shareReplay } from 'rxjs';
 import { EnvironmentService } from './environment.service';
 
 export interface User {
@@ -33,6 +33,11 @@ export class AuthService {
   currentUser = signal<User | null>(null);
   isAppStable = signal(false);
 
+  /** Renovación de token en curso, compartida por todas las peticiones que la necesiten. */
+  private refreshInFlight$: Observable<LoginResponse> | null = null;
+  /** La expiración de la sesión ya se atendió (aviso y salida); evita repetirla por cada petición fallida. */
+  private sessionExpiryHandled = false;
+
   constructor(
     private http: HttpClient,
     private env: EnvironmentService
@@ -60,6 +65,7 @@ export class AuthService {
         localStorage.setItem(this.REFRESH_TOKEN_KEY, res.refresh_token);
         localStorage.setItem(this.USER_KEY, JSON.stringify(res.user));
         this.currentUser.set(res.user);
+        this.sessionExpiryHandled = false;
         console.log('[AuthService] Current user set in signal.');
         
         if (remember) {
@@ -94,7 +100,14 @@ export class AuthService {
     return localStorage.getItem(this.REFRESH_TOKEN_KEY);
   }
 
-  refresh() {
+  /**
+   * Renueva el token. Si ya hay una renovación en curso, devuelve esa misma: varias peticiones con
+   * 401 a la vez producen una sola llamada a /auth/refresh. Con la rotación de refresh tokens, una
+   * segunda llamada con el token ya usado fallaría y sacaría al usuario de la sesión sin motivo.
+   */
+  refresh(): Observable<LoginResponse> {
+    if (this.refreshInFlight$) return this.refreshInFlight$;
+
     const userId = this.currentUser()?.id;
     const refreshToken = this.getRefreshToken();
 
@@ -103,12 +116,27 @@ export class AuthService {
       return throwError(() => new Error('No session data found'));
     }
 
-    return this.http.post<LoginResponse>(`${this.apiUrl}/refresh`, { userId, refreshToken }).pipe(
+    this.refreshInFlight$ = this.http.post<LoginResponse>(`${this.apiUrl}/refresh`, { userId, refreshToken }).pipe(
       tap(res => {
         localStorage.setItem(this.TOKEN_KEY, res.access_token);
         localStorage.setItem(this.REFRESH_TOKEN_KEY, res.refresh_token);
-      })
+        this.sessionExpiryHandled = false;
+      }),
+      // Al terminar (bien o mal) se libera, para que una expiración posterior pueda renovar de nuevo.
+      finalize(() => { this.refreshInFlight$ = null; }),
+      shareReplay({ bufferSize: 1, refCount: false })
     );
+    return this.refreshInFlight$;
+  }
+
+  /**
+   * Devuelve true solo la primera vez tras una sesión válida. Quien lo recibe en true cierra la
+   * sesión y avisa; las demás peticiones que fallaron por lo mismo no repiten el aviso ni la salida.
+   */
+  claimSessionExpiry(): boolean {
+    if (this.sessionExpiryHandled) return false;
+    this.sessionExpiryHandled = true;
+    return true;
   }
 
   completeExpressActivation(dto: any) {
@@ -118,6 +146,7 @@ export class AuthService {
           localStorage.setItem(this.TOKEN_KEY, res.access_token);
           localStorage.setItem(this.USER_KEY, JSON.stringify(res.user));
           this.currentUser.set(res.user);
+          this.sessionExpiryHandled = false;
         }
       })
     );
@@ -138,6 +167,7 @@ export class AuthService {
           localStorage.setItem(this.TOKEN_KEY, res.access_token);
           localStorage.setItem(this.USER_KEY, JSON.stringify(res.user));
           this.currentUser.set(res.user);
+          this.sessionExpiryHandled = false;
         }
       })
     );
