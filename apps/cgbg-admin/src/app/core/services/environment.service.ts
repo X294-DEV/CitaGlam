@@ -1,12 +1,13 @@
 import { Injectable, signal } from '@angular/core';
+import { environment } from '../../../environments/environment';
 
 @Injectable({
   providedIn: 'root'
 })
 export class EnvironmentService {
   // Centralized configuration for Docker Readiness
-  // We use 3001 as the primary port for NestJS (consistent with docker-compose)
-  private readonly _apiUrl = signal('http://localhost:3001');
+  // La URL sale de src/environments (local: 3001; producción: variable CGBG_API_URL)
+  private readonly _apiUrl = signal(environment.apiUrl);
   readonly pwaDebug = signal(true);
 
   get apiUrl() {
