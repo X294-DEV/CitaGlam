@@ -144,7 +144,9 @@ export class AppointmentModalComponent implements OnInit {
     const { branchId, serviceId, date } = this.appointmentForm.value;
     this.appointmentForm.patchValue({ startTime: '' });
     this.availableSlots.set([]);
-    this.slotsRequestKey = `${branchId}|${serviceId}|${date}`;
+    // Al reprogramar se excluye la propia cita para que su horario aparezca libre; al crear no se envía.
+    const excludeAppointmentId = this.isEdit() ? this.appointment()?.id : undefined;
+    this.slotsRequestKey = `${branchId}|${serviceId}|${date}|${excludeAppointmentId ?? ''}`;
     if (!branchId || !serviceId || !date) {
       this.slotsLoading.set(false);
       return;
@@ -152,7 +154,7 @@ export class AppointmentModalComponent implements OnInit {
 
     const requestKey = this.slotsRequestKey;
     this.slotsLoading.set(true);
-    this.appointmentService.getAvailability(branchId, serviceId, date).subscribe({
+    this.appointmentService.getAvailability({ branchId, serviceId, date, excludeAppointmentId }).subscribe({
       next: (slots) => {
         if (requestKey !== this.slotsRequestKey) return;
         this.availableSlots.set(slots);
@@ -204,6 +206,8 @@ export class AppointmentModalComponent implements OnInit {
       error: (error) => {
         this.errorMessage.set(this.readErrorMessage(error, 'No se pudo guardar la cita.'));
         this.isLoading.set(false);
+        // 409: otro horario ocupó el lugar; se recargan los horarios para no ofrecer uno viejo.
+        if (error?.status === 409) this.loadSlots();
       }
     });
   }
