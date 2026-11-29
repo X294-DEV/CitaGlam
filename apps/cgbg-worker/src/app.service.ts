@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PaymentLinkService, PrismaService } from '@cgbg/prisma';
-import PgBoss from 'pg-boss';
+import PgBoss = require('pg-boss');
 import { requireEnv } from './config/required-env';
 
 interface AppointmentCreatedPayload {

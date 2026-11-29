@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import PgBoss from 'pg-boss';
+import PgBoss = require('pg-boss');
 import { requireEnv } from '../config/required-env';
 
 export interface AppointmentCreatedPayload {
