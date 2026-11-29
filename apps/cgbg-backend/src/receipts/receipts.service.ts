@@ -1,19 +1,17 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { PrismaService } from '@cgbg/prisma';
-import Redis from 'ioredis';
+import { PaymentLinkService, PrismaService } from '@cgbg/prisma';
+import { unlinkSync } from 'fs';
 import { resolveStoredFile, saveUploadedFile, streamStoredFile } from './stored-files';
 
 @Injectable()
 export class ReceiptsService {
-  private redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
-
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private paymentLinks: PaymentLinkService,
+  ) {}
 
   async validateToken(token: string) {
-    const appointmentId = await this.redis.get(this.key(token));
-    if (!appointmentId) {
-      throw new NotFoundException('El enlace de comprobante no existe o expiró.');
-    }
+    const { appointmentId } = await this.paymentLinks.validate(token);
 
     const appointment = await this.prisma.appointment.findUnique({
       where: { id: appointmentId },
@@ -45,45 +43,38 @@ export class ReceiptsService {
   }
 
   async upload(token: string, file: Express.Multer.File) {
-    const appointmentId = await this.redis.get(this.key(token));
-    if (!appointmentId) {
-      throw new NotFoundException('El enlace de comprobante no existe o expiró.');
-    }
-
-    const appointment = await this.prisma.appointment.findUnique({
-      where: { id: appointmentId },
-      include: { payment: true },
-    });
-    if (!appointment) throw new NotFoundException('Cita no encontrada.');
-    if (appointment.status !== 'PENDING_PAYMENT') {
-      throw new BadRequestException('Esta cita ya no está esperando comprobante.');
-    }
-
     // Valida el contenido real (JPG, PNG o PDF) y genera el nombre en el servidor.
     // Se guarda la ruta interna; el archivo solo se entrega por GET /receipts/:appointmentId/file.
-    const receiptUrl = saveUploadedFile('receipts', appointment.id, file);
-
-    await this.prisma.appointment.update({
-      where: { id: appointment.id },
-      data: {
-        status: 'WAITING_APPROVAL',
-        payment: appointment.payment
-          ? { update: { receiptUrl } }
-          : {
-              create: {
-                amount: 0,
-                method: 'TRANSFER',
-                receiptUrl,
-              },
-            },
-      },
-    });
-
-    await this.redis.del(this.key(token));
+    const receiptUrl = saveUploadedFile('receipts', 'receipt', file);
+    let appointmentId: string;
+    try {
+      appointmentId = await this.prisma.$transaction(async (tx) => {
+        const claimed = await this.paymentLinks.consume(token, tx);
+        const appointment = await tx.appointment.findUnique({
+          where: { id: claimed.appointmentId },
+          select: { id: true, payment: { select: { id: true } } },
+        });
+        if (!appointment) throw new NotFoundException('Cita no encontrada.');
+        await tx.appointment.update({
+          where: { id: appointment.id },
+          data: {
+            status: 'WAITING_APPROVAL',
+            payment: appointment.payment
+              ? { update: { receiptUrl } }
+              : { create: { amount: 0, method: 'TRANSFER', receiptUrl } },
+          },
+        });
+        return appointment.id;
+      });
+    } catch (error) {
+      const filePath = resolveStoredFile('receipts', receiptUrl);
+      if (filePath) unlinkSync(filePath);
+      throw error;
+    }
 
     return {
       message: 'Comprobante recibido. Tu cita queda pendiente de aprobación.',
-      appointmentId: appointment.id,
+      appointmentId,
     };
   }
 
@@ -100,9 +91,5 @@ export class ReceiptsService {
 
     const filePath = resolveStoredFile('receipts', appointment.payment?.receiptUrl);
     return streamStoredFile(filePath, `comprobante-${appointment.id}`);
-  }
-
-  private key(token: string) {
-    return `cgbg:payment:link:${token}`;
   }
 }

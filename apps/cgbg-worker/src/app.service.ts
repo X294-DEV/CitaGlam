@@ -1,8 +1,7 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { PrismaService } from '@cgbg/prisma';
-import * as amqp from 'amqplib';
-import Redis from 'ioredis';
-import { randomUUID } from 'crypto';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { PaymentLinkService, PrismaService } from '@cgbg/prisma';
+import PgBoss = require('pg-boss');
+import { requireEnv } from './config/required-env';
 
 interface AppointmentCreatedPayload {
   appointmentId: string;
@@ -13,69 +12,66 @@ interface AppointmentCreatedPayload {
 }
 
 @Injectable()
-export class AppService implements OnModuleInit {
+export class AppService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AppService.name);
-  private readonly redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
-  private readonly rmqUrl = process.env.RMQ_URL || 'amqp://guest:guest@localhost:5672';
-  private readonly webUrl = process.env.WEB_URL || process.env.FRONTEND_URL || 'http://localhost:3000';
+  private readonly boss = new PgBoss(requireEnv('DATABASE_URL'));
+  private static readonly appointmentCreatedQueue = 'appointment.created';
+  private static readonly cleanupQueue = 'appointments.cleanup-expired';
 
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private paymentLinks: PaymentLinkService,
+  ) {}
 
   async onModuleInit() {
-    await this.startConsumer();
-    await this.cleanupExpiredAppointments();
-    setInterval(() => {
-      this.cleanupExpiredAppointments().catch((error) => {
-        this.logger.error(`Cleanup failed: ${(error as Error).message}`);
-      });
-    }, 60 * 60 * 1000);
+    this.boss.on('error', (error) => {
+      this.logger.error(`pg-boss error: ${error.message}`);
+    });
+    await this.boss.start();
+    await this.boss.createQueue(AppService.appointmentCreatedQueue, {
+      name: AppService.appointmentCreatedQueue,
+      retryLimit: 3,
+      retryDelay: 60,
+      retryBackoff: true,
+    });
+    await this.boss.createQueue(AppService.cleanupQueue, {
+      name: AppService.cleanupQueue,
+      retryLimit: 3,
+      retryDelay: 60,
+      retryBackoff: true,
+    });
+    await this.boss.work<AppointmentCreatedPayload>(
+      AppService.appointmentCreatedQueue,
+      async (jobs) => {
+        for (const job of jobs) await this.createPaymentLink(job.data);
+      },
+    );
+    await this.boss.work(AppService.cleanupQueue, async () => {
+      await this.cleanupExpiredAppointments();
+    });
+    await this.boss.schedule(AppService.cleanupQueue, '0 * * * *');
+  }
+
+  async onModuleDestroy() {
+    await this.boss.stop();
   }
 
   getHello(): string {
     return 'CGBG worker running';
   }
 
-  private async startConsumer() {
-    try {
-      const connection = await amqp.connect(this.rmqUrl);
-      const channel = await connection.createChannel();
-      const exchange = 'cgbg.appointments';
-      const queue = 'cgbg.notifications.queue';
-
-      await channel.assertExchange(exchange, 'topic', { durable: true });
-      await channel.assertQueue(queue, { durable: true });
-      await channel.bindQueue(queue, exchange, 'appointment.created');
-
-      await channel.consume(queue, async (message) => {
-        if (!message) return;
-        try {
-          const payload = JSON.parse(message.content.toString()) as AppointmentCreatedPayload;
-          await this.createPaymentLink(payload);
-          channel.ack(message);
-        } catch (error) {
-          this.logger.error(`Message processing failed: ${(error as Error).message}`);
-          channel.nack(message, false, false);
-        }
-      });
-
-      this.logger.log('Listening for appointment.created events');
-    } catch (error) {
-      this.logger.warn(`RabbitMQ consumer unavailable: ${(error as Error).message}`);
-    }
-  }
-
   private async createPaymentLink(payload: AppointmentCreatedPayload) {
-    const token = randomUUID();
-    const key = `cgbg:payment:link:${token}`;
-    const ttlSeconds = 24 * 60 * 60;
-    await this.redis.set(key, payload.appointmentId, 'EX', ttlSeconds);
-
-    const expiryDate = new Date(Date.now() + ttlSeconds * 1000);
-    const url = `${this.webUrl.replace(/\/$/, '')}/upload-receipt/${token}`;
-
-    this.logger.log(`[DEBUG] Notificación de Cita: Enviando link de pago para la cita ${payload.appointmentId} al cliente ${payload.customerId}...`);
-    this.logger.log(`[DEBUG] Link de Pago Generado Exitosamente: ${url}`);
-    this.logger.log(`[DEBUG] Vigencia: 24 horas (Expira en UTC: ${expiryDate.toISOString()})`);
+    const existing = await this.prisma.paymentLink.findFirst({
+      where: {
+        appointmentId: payload.appointmentId,
+        usedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      select: { id: true },
+    });
+    if (existing) return;
+    await this.paymentLinks.create(payload.appointmentId, payload.tenantId);
+    this.logger.log(`Payment link issued for appointment ${payload.appointmentId}`);
   }
 
   private async cleanupExpiredAppointments() {
@@ -88,7 +84,7 @@ export class AppService implements OnModuleInit {
     });
 
     if (result.count > 0) {
-      this.logger.log(`[DEBUG] ${result.count} cita(s) cancelada(s) automáticamente por falta de pago.`);
+      this.logger.log(`${result.count} appointment(s) cancelled after payment expiry.`);
     }
   }
 }
