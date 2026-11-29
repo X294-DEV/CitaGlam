@@ -1,5 +1,6 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PaymentLinkService, PrismaService } from '@cgbg/prisma';
+import { EmailProvider } from '@cgbg/email';
 import PgBoss = require('pg-boss');
 import { requireEnv } from './config/required-env';
 
@@ -21,6 +22,7 @@ export class AppService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private prisma: PrismaService,
     private paymentLinks: PaymentLinkService,
+    @Inject('EmailProvider') private emailProvider: EmailProvider,
   ) {}
 
   async onModuleInit() {
@@ -43,7 +45,14 @@ export class AppService implements OnModuleInit, OnModuleDestroy {
     await this.boss.work<AppointmentCreatedPayload>(
       AppService.appointmentCreatedQueue,
       async (jobs) => {
-        for (const job of jobs) await this.createPaymentLink(job.data);
+        for (const job of jobs) {
+          try {
+            await this.createPaymentLink(job.data);
+          } catch (error) {
+            this.logger.error(`Payment link email failed for appointment ${job.data.appointmentId}`);
+            throw error;
+          }
+        }
       },
     );
     await this.boss.work(AppService.cleanupQueue, async () => {
@@ -61,17 +70,42 @@ export class AppService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async createPaymentLink(payload: AppointmentCreatedPayload) {
-    const existing = await this.prisma.paymentLink.findFirst({
-      where: {
-        appointmentId: payload.appointmentId,
-        usedAt: null,
-        expiresAt: { gt: new Date() },
+    const appointment = await this.prisma.appointment.findFirst({
+      where: { id: payload.appointmentId, tenantId: payload.tenantId },
+      select: {
+        customer: { select: { firstName: true, email: true } },
+        tenant: { select: { name: true } },
+        service: { select: { name: true } },
+        branch: { select: { timezone: true } },
+        startTime: true,
       },
-      select: { id: true },
     });
-    if (existing) return;
-    await this.paymentLinks.create(payload.appointmentId, payload.tenantId);
-    this.logger.log(`Payment link issued for appointment ${payload.appointmentId}`);
+    if (!appointment) throw new Error('Appointment not found for payment link email.');
+
+    // Cada reintento genera un token nuevo. Solo vive en memoria para el envío.
+    const { token, expiresAt } = await this.paymentLinks.create(payload.appointmentId, payload.tenantId);
+    const timezone = appointment.branch.timezone;
+    const paymentLink = `${requireEnv('WEB_URL').replace(/\/$/, '')}/upload-receipt/${token}`;
+    const format = (value: Date, options: Intl.DateTimeFormatOptions) =>
+      new Intl.DateTimeFormat('es-MX', { timeZone: timezone, ...options }).format(value);
+
+    await this.emailProvider.sendEmail({
+      to: appointment.customer.email,
+      subject: `Confirma tu cita en ${appointment.tenant.name}`,
+      template: 'payment-link',
+      throwOnError: true,
+      context: {
+        user_name: appointment.customer.firstName,
+        business_name: appointment.tenant.name,
+        service_name: appointment.service.name,
+        appointment_date: format(appointment.startTime, { dateStyle: 'full' }),
+        appointment_time: format(appointment.startTime, { timeStyle: 'short', hour12: false }),
+        link_expires_at: format(expiresAt, { dateStyle: 'full', timeStyle: 'short', hour12: false }),
+        cta_text: 'Subir comprobante',
+        cta_url: paymentLink,
+      },
+    });
+    this.logger.log(`Payment link email sent for appointment ${payload.appointmentId}`);
   }
 
   private async cleanupExpiredAppointments() {
