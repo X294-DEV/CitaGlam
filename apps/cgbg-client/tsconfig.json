@@ -25,6 +25,9 @@
     "paths": {
       "@/*": [
         "./*"
+      ],
+      "@cgbg/shared-types": [
+        "../../libs/shared-types/src/index.ts"
       ]
     }
   },
