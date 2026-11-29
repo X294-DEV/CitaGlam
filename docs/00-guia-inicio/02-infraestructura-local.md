@@ -15,7 +15,7 @@ Una vez que el editor se haya reiniciado dentro del contenedor, abre una termina
 ```bash
 docker-compose up -d
 ```
-*Esto levantará el Backend, Frontend, Worker, Postgres, Redis y RabbitMQ simultáneamente.*
+*Esto levantará el Backend, Frontend, Worker y Postgres simultáneamente.*
 
 ## 🚀 Paso 3: Puertos de Desarrollo
 El contenedor mapeará automáticamente los puertos para que los veas en tu navegador de Windows:

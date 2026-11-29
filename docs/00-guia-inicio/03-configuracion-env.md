@@ -22,12 +22,8 @@ Reemplaza `USER`, `PASSWORD` y `DBNAME`.
 DATABASE_URL="postgresql://USER:PASSWORD@localhost:5432/cgbg_db?schema=public"
 ```
 
-### 2. Mensajería y Caché (Docker)
-Deberían funcionar "por defecto" si levantaste las imágenes anteriores.
-```bash
-REDIS_URL="redis://localhost:6379"
-RMQ_URL="amqp://guest:guest@localhost:5672"
-```
+### 2. Cola de trabajos
+Ya no hace falta Redis ni RabbitMQ: la cola (pg-boss) usa la misma base de datos PostgreSQL.
 
 ### 3. Seguridad inicial
 Estas variables son obligatorias: si falta alguna, el backend o el seed no arrancan y te dicen cuál falta. Cada integrante usa sus propios valores; no se comparten ni se suben.

@@ -12,7 +12,7 @@ Bienvenido al proyecto **CGBG**. Antes de ejecutar los prompts de implementació
     - Verificación de Node.js, CLIs y Docker.
 2.  **[02. Infraestructura Local](./02-infraestructura-local.md)**: 
     - Creación de la base de datos en PostgreSQL nativo.
-    - Encendido de RabbitMQ y Redis mediante Docker Desktop.
+    - Encendido de PostgreSQL mediante Docker Desktop (ya no se usan RabbitMQ ni Redis).
 3.  **[03. Configuración de Entorno (.env)](./03-configuracion-env.md)**: 
     - Preparación del archivo de conectividad Maestro.
 
