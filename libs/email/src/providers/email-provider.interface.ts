@@ -4,6 +4,8 @@ export interface EmailOptions {
   template?: string;
   html?: string;
   context: any;
+  /** Para trabajos con reintentos: propaga la falla al llamador. */
+  throwOnError?: boolean;
 }
 
 export interface EmailProvider {

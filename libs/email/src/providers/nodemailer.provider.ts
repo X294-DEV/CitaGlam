@@ -62,6 +62,9 @@ export class NodemailerProvider implements EmailProvider {
     const transporter = await this.getTransporter();
     if (!transporter) {
       this.logger.error('Email aborted: Transporter not initialized.');
+      if (options.throwOnError) {
+        throw new Error('SMTP transporter is not configured.');
+      }
       return;
     }
 
@@ -107,7 +110,7 @@ export class NodemailerProvider implements EmailProvider {
       this.logger.log(`Email sent to ${options.to} with template: ${options.template}`);
     } catch (error) {
       this.logger.error(`Failed to send email to ${options.to}`, error.stack);
-      if (process.env.NODE_ENV === 'production') throw error;
+      if (options.throwOnError || process.env.NODE_ENV === 'production') throw error;
     }
   }
 
@@ -287,6 +290,15 @@ export class NodemailerProvider implements EmailProvider {
             <a href="{{magic_link}}" style="background-color: #4A8E8A; color: white; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: bold; display: inline-block;">Activar mi cuenta</a>
           </div>
           <p>Si el botón no funciona, copia y pega este enlace en tu navegador: <br> <small>{{magic_link}}</small></p>
+        `;
+      case 'payment-link':
+        return `
+          <h2 style="color: #1A3E3B;">Tu reserva está casi lista</h2>
+          <p>Hola <strong>{{user_name}}</strong>, confirma tu pago para conservar tu cita en <strong>{{business_name}}</strong>.</p>
+          {{appointment_summary}}
+          <p>Este enlace vence el <strong>{{link_expires_at}}</strong>.</p>
+          {{action_button}}
+          <p style="font-size: 13px; color: #64748B;">Si no solicitaste esta reserva, puedes ignorar este correo.</p>
         `;
       case 'subscription-approved':
         return `

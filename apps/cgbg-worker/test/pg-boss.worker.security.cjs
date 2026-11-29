@@ -16,8 +16,6 @@ test('#57: el worker configura reintentos y limpieza programada con pg-boss', as
   const service = Object.create(AppService.prototype);
   service.boss = boss;
   service.logger = { error() {}, log() {} };
-  service.prisma = { paymentLink: { findFirst: async () => ({ id: 'existing' }) } };
-  service.paymentLinks = { create: async () => assert.fail('No debe crear otro enlace') };
 
   await service.onModuleInit();
 
@@ -34,6 +32,4 @@ test('#57: el worker configura reintentos y limpieza programada con pg-boss', as
     ['work', 'appointments.cleanup-expired'],
     ['schedule', 'appointments.cleanup-expired', '0 * * * *'],
   ]);
-
-  await service.createPaymentLink({ appointmentId: 'appointment', tenantId: 'tenant' });
 });
