@@ -1,0 +1,17 @@
+# Nada de secretos, dependencias ni salidas de build dentro de la imagen.
+.git
+.github
+.env
+.env.*
+!.env.example
+**/node_modules
+**/dist
+**/.next
+**/.angular
+apps/cgbg-backend/uploads
+apps/cgbg-admin
+apps/cgbg-client
+scratch
+docs
+*.png
+*.log

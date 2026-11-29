@@ -1,0 +1,43 @@
+# Imagen de producción para el backend y el worker (demo en Render, Railway, Fly, etc.).
+# Una sola imagen; cada servicio cambia el comando de arranque.
+#
+#   docker build -f docker/Dockerfile.prod -t citaglam-api .
+#   backend: (comando por defecto) aplica migraciones y arranca la API
+#   worker:  docker run ... citaglam-api node apps/cgbg-worker/dist/apps/cgbg-worker/src/main.js
+#
+# Los frontends (cliente y panel) van en Vercel y no entran en esta imagen.
+FROM node:22-bookworm-slim AS base
+
+# openssl lo necesita el motor de Prisma.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends openssl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Dependencias: solo los paquetes de backend y worker (libs/prisma y libs/email son código, no paquetes).
+COPY package.json package-lock.json ./
+COPY apps/cgbg-backend/package.json apps/cgbg-backend/package.json
+COPY apps/cgbg-worker/package.json apps/cgbg-worker/package.json
+COPY libs/shared-types/package.json libs/shared-types/package.json
+RUN npm ci --include-workspace-root \
+      --workspace apps/cgbg-backend \
+      --workspace apps/cgbg-worker \
+      --workspace libs/shared-types
+
+# Código fuente y compilación.
+COPY tsconfig.json nest-cli.json ./
+COPY apps/cgbg-backend apps/cgbg-backend
+COPY apps/cgbg-worker apps/cgbg-worker
+COPY libs libs
+RUN npx prisma generate --schema=libs/prisma/prisma/schema.prisma \
+ && npm run build --workspace apps/cgbg-backend \
+ && npm run build --workspace apps/cgbg-worker
+
+ENV NODE_ENV=production
+EXPOSE 3001
+
+# Sin DIRECT_URL, Prisma no puede migrar (ver docs/decisiones/0005-prisma-direct-url.md).
+# El backend aplica las migraciones pendientes antes de arrancar. Ejecuta la API desde /app:
+# los comprobantes se guardan en apps/cgbg-backend/uploads (disco temporal en la demo).
+CMD ["sh", "-c", "npx prisma migrate deploy --schema=libs/prisma/prisma/schema.prisma && node apps/cgbg-backend/dist/apps/cgbg-backend/src/main.js"]
