@@ -13,19 +13,19 @@ SaaS multi-tenant de agenda, recordatorios y catálogo para negocios de belleza 
 | `apps/cgbg-backend` | API NestJS | 3001 |
 | `apps/cgbg-admin` | Panel Angular (superadmin y tenant) | 4200 |
 | `apps/cgbg-client` | Sitio público Next.js | 3000 |
-| `apps/cgbg-worker` | Worker NestJS (RabbitMQ + Redis). Se reemplaza por pg-boss en el Sprint 2 | — |
+| `apps/cgbg-worker` | Worker NestJS (cola con pg-boss sobre PostgreSQL) | — |
 | `libs/prisma` | `schema.prisma`, migraciones, `PrismaService` | — |
 | `libs/email`, `libs/shared-types`, `libs/assets` | Código compartido | — |
 | `docs/` | Especificación original (diseño de hace años: NO es verdad absoluta, se puede corregir con una decisión documentada) | — |
 | `docs/scrum/` | Plan de sprints, backlog y prompt del orquestador | — |
 
-Servicios de apoyo en Docker: PostgreSQL (5433), Redis (6379), RabbitMQ (5672 / 15672).
+Servicio de apoyo en Docker: PostgreSQL (5433). Ya no hay Redis ni RabbitMQ.
 
 ## Comandos
 
 ```bash
 # Infraestructura primero, luego las apps (el backend tarda 60-90 s por prisma generate)
-docker compose up -d cgbg-db cgbg-redis cgbg-mq
+docker compose up -d cgbg-db
 docker compose up -d cgbg-backend cgbg-client cgbg-admin cgbg-worker
 
 # Si el worker marca ECONNREFUSED, reiniciarlo cuando la infraestructura ya esté sana
@@ -69,7 +69,7 @@ Confirma los scripts exactos en el `package.json` de cada app si un comando fall
 - **Zona horaria:** hoy se guarda la hora local como si fuera UTC, de extremo a extremo. No agregues conversiones locales nuevas. En el Sprint 1 se pasa a `Timestamptz` con zona horaria por sucursal.
 - **Citas:** hoy son bloques de 1 hora e ignoran `durationMin`. El Sprint 1 usará la duración real y una restricción en base de datos contra citas encimadas.
 - **Clientes finales:** hoy son `User` con rol `CLIENT`. El Sprint 1 introduce el modelo `Customer` por tenant (`@@unique([tenantId, phone])`).
-- **Cola y token de pago:** hoy RabbitMQ + Redis. El Sprint 2 los reemplaza por pg-boss y un token de pago guardado (con hash) en PostgreSQL, con vigencia de 30 a 60 minutos.
+- **Cola y token de pago:** pg-boss sobre PostgreSQL y un token de pago guardado con hash en PostgreSQL, con vigencia de 60 minutos (RabbitMQ y Redis se retiraron en el Sprint 2).
 - **WhatsApp:** un solo número de CitaGlam para todos los tenants, solo plantillas de utilidad (confirmación, recordatorio, link de pago). Sin mensajes de marketing por ese número.
 - **Productos (deseable, Sprint 3-4):** categorías y productos por tenant, el cliente "aparta" desde la página del slug, el negocio confirma la venta y se cobra en el local. Estados: `RESERVED`, `SOLD`, `CANCELLED`. Se guarda el precio al momento del apartado. Límite por plan con `maxProducts`.
 

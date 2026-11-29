@@ -221,8 +221,8 @@ export default function BookingForm({
           )}
         </div>
         <p className="mt-6 text-[#62706d]">
-          En local, el worker imprime en consola el link temporal para subir el comprobante.
-          Ese link también queda disponible en Redis durante 24 horas.
+          Recibirás por correo el link temporal para subir tu comprobante de pago.
+          El link vence en 60 minutos.
         </p>
         <a href={`/${slug}`} className="mt-8 inline-flex rounded-2xl bg-[var(--primary-color)] px-5 py-3 font-semibold text-white">
           Crear otra reserva

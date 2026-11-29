@@ -67,8 +67,8 @@ export default async function TenantBookingPage({
               "Elige servicio, sucursal y horario. Tu espacio quedará reservado mientras subes tu comprobante de pago."}
           </p>
           <div className="mt-8 rounded-3xl bg-[#f8f3ee] p-5 text-sm text-[#62706d]">
-            <strong className="text-[#243b37]">Flujo local completo:</strong>{" "}
-            reserva, generación de link en Redis, comprobante y aprobación por el negocio.
+            <strong className="text-[#243b37]">Cómo funciona:</strong>{" "}
+            reserva, link de pago por correo, comprobante y aprobación por el negocio.
           </div>
         </div>
 

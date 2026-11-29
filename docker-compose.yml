@@ -16,31 +16,7 @@ services:
       - cgbg-network
     restart: always
 
-  # 2. Caché Redis
-  cgbg-redis:
-    image: redis:7-alpine
-    container_name: cgbg-redis
-    ports:
-      - "127.0.0.1:6379:6379"
-    networks:
-      - cgbg-network
-    restart: always
-
-  # 3. Mensajería RabbitMQ
-  cgbg-mq:
-    image: rabbitmq:3-management-alpine
-    container_name: cgbg-rabbitmq
-    environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-guest}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-guest}
-    ports:
-      - "127.0.0.1:5672:5672"
-      - "127.0.0.1:15672:15672"
-    networks:
-      - cgbg-network
-    restart: always
-
-  # 4. Backend NestJS
+  # 2. Backend NestJS
   cgbg-backend:
     image: cgbg-dev:local
     build:
@@ -57,10 +33,6 @@ services:
     depends_on:
       cgbg-db:
         condition: service_started
-      cgbg-redis:
-        condition: service_started
-      cgbg-mq:
-        condition: service_started
     command: >
       sh -c "npx prisma generate --schema=libs/prisma/prisma/schema.prisma &&
              rm -rf dist apps/cgbg-backend/dist &&
@@ -68,7 +40,7 @@ services:
     networks:
       - cgbg-network
 
-  # 5. Admin Frontend (Angular)
+  # 3. Admin Frontend (Angular)
   cgbg-admin:
     image: cgbg-dev:local
     build:
@@ -90,7 +62,7 @@ services:
     networks:
       - cgbg-network
 
-  # 6. Client Frontend (Next.js)
+  # 4. Client Frontend (Next.js)
   cgbg-client:
     image: cgbg-dev:local
     build:
@@ -112,7 +84,7 @@ services:
     networks:
       - cgbg-network
 
-  # 7. Background Worker (NestJS)
+  # 5. Background Worker (NestJS)
   cgbg-worker:
     image: cgbg-dev:local
     build:
@@ -125,7 +97,7 @@ services:
       - .:/workspaces/cgbg
       - cgbg-node-modules:/workspaces/cgbg/node_modules
     depends_on:
-      - cgbg-mq
+      - cgbg-db
       - cgbg-backend
     command: >
       sh -c "while [ ! -f /workspaces/cgbg/node_modules/.bin/nest ]; do sleep 5; done;
