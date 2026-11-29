@@ -24,7 +24,7 @@ test('#41: validación de comprobante devuelve la zona sin datos personales', as
       },
     },
   };
-  service.redis = { get: async () => appointment.id };
+  service.paymentLinks = { validate: async () => ({ appointmentId: appointment.id }) };
 
   const result = await service.validateToken('token-ficticio');
 

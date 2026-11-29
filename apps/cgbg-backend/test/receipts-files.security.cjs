@@ -1,15 +1,17 @@
 // S0-05: comprobantes con tipo real validado y sin acceso público.
-// Ejecutar con la API local encendida, DATABASE_URL apuntando a la base local y Redis local:
+// Ejecutar con la API local encendida y DATABASE_URL apuntando a la base local:
 // node --env-file=.env --test apps/cgbg-backend/test/receipts-files.security.cjs
-// (si tu .env usa hosts de Docker, sobreescribe DATABASE_URL y REDIS_URL con localhost)
+// (si tu .env usa host de Docker, sobreescribe DATABASE_URL con localhost)
+require('ts-node/register');
+require('tsconfig-paths/register');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID, randomBytes } = require('node:crypto');
 const { existsSync, unlinkSync } = require('node:fs');
 const { join } = require('node:path');
 const { PrismaClient } = require('@prisma/client');
-const Redis = require('ioredis');
 const argon2 = require('argon2');
+const { PaymentLinkService } = require('../../../libs/prisma/src/payment-link.service');
 
 const PNG = Buffer.concat([
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
@@ -21,13 +23,12 @@ const UPLOADS = join(process.cwd(), 'apps', 'cgbg-backend', 'uploads');
 
 test('S0-05: comprobantes validados por contenido y servidos solo con permiso', async (t) => {
   const baseUrl = process.env.TEST_API_URL || 'http://localhost:3001';
-  const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379';
-  for (const url of [baseUrl, process.env.DATABASE_URL, redisUrl]) {
+  for (const url of [baseUrl, process.env.DATABASE_URL]) {
     assert.ok(['localhost', '127.0.0.1'].includes(new URL(url).hostname),
-      'Esta prueba solo permite API, base de datos y Redis locales.');
+      'Esta prueba solo permite API y base de datos locales.');
   }
   const prisma = new PrismaClient();
-  const redis = new Redis(redisUrl);
+  const paymentLinks = new PaymentLinkService(prisma);
   const suffix = randomUUID();
   const email = (name) => `${name}-${suffix}@example.test`;
   const password = randomBytes(12).toString('hex');
@@ -82,19 +83,26 @@ test('S0-05: comprobantes validados por contenido y servidos solo con permiso', 
   }
 
   async function pendingAppointment({ tenant, branch, service }) {
-    // Cliente ficticio: se reutiliza el admin del mismo tenant, basta para la relación.
-    const client = await prisma.user.findFirst({ where: { tenantId: tenant.id } });
+    const customer = await prisma.customer.create({
+      data: {
+        tenantId: tenant.id,
+        firstName: 'Cliente',
+        lastName: 'Ficticio',
+        email: email(`customer-${randomUUID()}`),
+        phone: `+5255${randomUUID().replaceAll('-', '').slice(0, 8)}`,
+      },
+    });
     const start = new Date();
     start.setUTCDate(start.getUTCDate() + 3);
     start.setUTCHours(10, 0, 0, 0);
     const appointment = await prisma.appointment.create({
       data: {
-        tenantId: tenant.id, branchId: branch.id, serviceId: service.id, clientId: client.id,
-        startTime: start, endTime: new Date(start.getTime() + 3_600_000), status: 'PENDING_PAYMENT',
+        tenantId: tenant.id, branchId: branch.id, serviceId: service.id, customerId: customer.id,
+        startTime: start, endTime: new Date(start.getTime() + 3_600_000),
+        paymentExpiry: new Date(Date.now() + 600_000), status: 'PENDING_PAYMENT',
       },
     });
-    const token = randomBytes(24).toString('hex');
-    await redis.set(`cgbg:payment:link:${token}`, appointment.id, 'EX', 600);
+    const { token } = await paymentLinks.create(appointment.id, tenant.id);
     return { appointment, token };
   }
 
@@ -226,7 +234,9 @@ test('S0-05: comprobantes validados por contenido y servidos solo con permiso', 
     await prisma.notification.deleteMany({ where: { tenantId: { in: tenantIds } } });
     await prisma.subscriptionPayment.deleteMany({ where: { tenantId: { in: tenantIds } } });
     await prisma.payment.deleteMany({ where: { appointment: { tenantId: { in: tenantIds } } } });
+    await prisma.paymentLink.deleteMany({ where: { appointment: { tenantId: { in: tenantIds } } } });
     await prisma.appointment.deleteMany({ where: { tenantId: { in: tenantIds } } });
+    await prisma.customer.deleteMany({ where: { tenantId: { in: tenantIds } } });
     await prisma.service.deleteMany({ where: { tenantId: { in: tenantIds } } });
     await prisma.branch.deleteMany({ where: { tenantId: { in: tenantIds } } });
     const users = await prisma.user.findMany({ where: { email: { in: createdEmails } }, select: { id: true } });
@@ -235,7 +245,6 @@ test('S0-05: comprobantes validados por contenido y servidos solo con permiso', 
     await prisma.user.deleteMany({ where: { email: { in: createdEmails } } });
     await prisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
     if (packageId) await prisma.subscriptionPackage.delete({ where: { id: packageId } });
-    redis.disconnect();
     await prisma.$disconnect();
   }
 });

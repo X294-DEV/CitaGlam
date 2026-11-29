@@ -1,5 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
-import * as amqp from 'amqplib';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import PgBoss from 'pg-boss';
+import { requireEnv } from '../config/required-env';
 
 export interface AppointmentCreatedPayload {
   appointmentId: string;
@@ -10,42 +11,44 @@ export interface AppointmentCreatedPayload {
 }
 
 @Injectable()
-export class MessagingService {
+export class MessagingService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(MessagingService.name);
-  private connection?: amqp.ChannelModel;
-  private channel?: amqp.Channel;
-  private connecting?: Promise<amqp.Channel>;
+  private readonly boss = new PgBoss(requireEnv('DATABASE_URL'));
+  private started = false;
 
-  private readonly url = process.env.RMQ_URL || 'amqp://guest:guest@localhost:5672';
-  private readonly exchange = 'cgbg.appointments';
+  private static readonly appointmentCreatedQueue = 'appointment.created';
+
+  async onModuleInit() {
+    this.boss.on('error', (error) => {
+      this.logger.error(`pg-boss error: ${error.message}`);
+    });
+    try {
+      await this.boss.start();
+      await this.boss.createQueue(MessagingService.appointmentCreatedQueue, {
+        name: MessagingService.appointmentCreatedQueue,
+        retryLimit: 3,
+        retryDelay: 60,
+        retryBackoff: true,
+      });
+      this.started = true;
+    } catch (error) {
+      this.logger.warn(`pg-boss unavailable; reservations will continue: ${(error as Error).message}`);
+    }
+  }
+
+  async onModuleDestroy() {
+    if (this.started) await this.boss.stop();
+  }
 
   async emitAppointmentCreated(payload: AppointmentCreatedPayload): Promise<void> {
     try {
-      const channel = await this.getChannel();
-      await channel.publish(
-        this.exchange,
-        'appointment.created',
-        Buffer.from(JSON.stringify(payload)),
-        { contentType: 'application/json', persistent: true },
-      );
-      this.logger.log(`appointment.created emitted for ${payload.appointmentId}`);
+      if (!this.started) throw new Error('pg-boss is not started');
+      await this.boss.send(MessagingService.appointmentCreatedQueue, payload, {
+        singletonKey: payload.appointmentId,
+      });
+      this.logger.log(`appointment.created enqueued for ${payload.appointmentId}`);
     } catch (error) {
-      this.logger.warn(`RabbitMQ unavailable; appointment event skipped: ${(error as Error).message}`);
+      this.logger.warn(`pg-boss unavailable; appointment event skipped: ${(error as Error).message}`);
     }
-  }
-
-  private async getChannel(): Promise<amqp.Channel> {
-    if (this.channel) return this.channel;
-    if (!this.connecting) {
-      this.connecting = this.createChannel();
-    }
-    return this.connecting;
-  }
-
-  private async createChannel(): Promise<amqp.Channel> {
-    this.connection = await amqp.connect(this.url);
-    this.channel = await this.connection.createChannel();
-    await this.channel.assertExchange(this.exchange, 'topic', { durable: true });
-    return this.channel;
   }
 }
