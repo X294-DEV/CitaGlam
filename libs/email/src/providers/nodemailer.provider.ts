@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import * as nodemailer from 'nodemailer';
 import { PrismaService } from '@cgbg/prisma';
 import { EmailOptions, EmailProvider } from './email-provider.interface';
+import { readEmailApiConfig, sendViaEmailApi } from './email-api';
 
 @Injectable()
 export class NodemailerProvider implements EmailProvider {
@@ -59,8 +60,10 @@ export class NodemailerProvider implements EmailProvider {
   }
 
   async sendEmail(options: EmailOptions): Promise<void> {
-    const transporter = await this.getTransporter();
-    if (!transporter) {
+    // Con EMAIL_API_PROVIDER se envía por API HTTPS (plataformas que bloquean el SMTP); si no, por SMTP.
+    const emailApi = readEmailApiConfig();
+    const transporter = emailApi ? null : await this.getTransporter();
+    if (!transporter && !emailApi) {
       this.logger.error('Email aborted: Transporter not initialized.');
       if (options.throwOnError) {
         throw new Error('SMTP transporter is not configured.');
@@ -100,12 +103,17 @@ export class NodemailerProvider implements EmailProvider {
       // Wrap in Fixed Layout (Master Header/Footer)
       const finalHtml = this.wrapInLayout(htmlBody, fullContext, branding);
 
-      await transporter.sendMail({
-        from: `"${systemName}" <${(transporter.options as any).auth?.user}>`,
-        to: options.to,
-        subject: this.replacePlaceholders(subject, fullContext),
-        html: finalHtml,
-      });
+      const finalSubject = this.replacePlaceholders(subject, fullContext);
+      if (emailApi) {
+        await sendViaEmailApi(emailApi, { fromName: systemName, to: options.to, subject: finalSubject, html: finalHtml });
+      } else {
+        await transporter!.sendMail({
+          from: `"${systemName}" <${(transporter!.options as any).auth?.user}>`,
+          to: options.to,
+          subject: finalSubject,
+          html: finalHtml,
+        });
+      }
 
       this.logger.log(`Email sent to ${options.to} with template: ${options.template}`);
     } catch (error) {

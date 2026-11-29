@@ -97,7 +97,8 @@ Los scripts `start:prod` de los `package.json` de backend y worker apuntan a `di
 | `FRONTEND_URL` | sí | — | URL del panel en Vercel, sin `/` final (CORS) |
 | `WEB_URL` | sí | sí | URL del cliente público en Vercel, sin `/` final (CORS y link del correo) |
 | `NODE_ENV` | `production` | `production` | La imagen ya lo fija |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | sí | sí | Proveedor de correo. También se pueden guardar desde el panel del superadmin |
+| `EMAIL_API_PROVIDER`, `EMAIL_API_KEY`, `EMAIL_FROM` | opcional | sí | Correo por API HTTPS (`brevo` o `resend`). **Obligatorio en Railway**, que bloquea el SMTP. Ver sección 5 |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | opcional | opcional | Solo si la plataforma permite SMTP saliente (Railway no lo permite en prueba ni Hobby) |
 | `API_URL` | opcional | — | URL pública del backend (para el logo en los correos) |
 | `ADMIN_URL`, `SYSTEM_ADMIN_EMAIL`, `JWT_ACCESS_EXPIRATION`, `JWT_REFRESH_EXPIRATION` | opcional | — | Ver el código si se necesitan |
 
@@ -121,7 +122,11 @@ Los scripts `start:prod` de los `package.json` de backend y worker apuntan a `di
 ## 5. Turnstile y correo
 
 - **Turnstile:** con `NODE_ENV=production`, la reserva pública y el registro de negocios responden **503 si no hay llave secreta**. Como superadmin, guarda la clave del sitio y la clave secreta de Cloudflare (Turnstile) en la configuración de integraciones, y agrega el dominio del cliente y del panel en Cloudflare. Para pruebas existen llaves oficiales de Cloudflare (la que siempre pasa es `1x00000000000000000000AA` para el sitio).
-- **Correo:** sin SMTP configurado, el correo del link de pago falla y pg-boss lo reintenta 3 veces; el cliente no recibiría el link. Prueba con una reserva real antes de la demo.
+- **Correo:** **Railway bloquea el SMTP saliente** (puertos 25, 465, 587 y 2525) en los planes de prueba y Hobby, así que el correo se envía por la API HTTPS de un proveedor (issue #89). Sin proveedor configurado, el correo del link de pago falla y pg-boss lo reintenta 3 veces; el cliente no recibiría el link. Prueba con una reserva real antes de la demo.
+  - **Brevo** (`EMAIL_API_PROVIDER=brevo`): plan gratuito de 300 correos al día. Crea la clave en *SMTP & API → API Keys* y verifica el remitente en *Senders*. `EMAIL_FROM` debe ser un remitente verificado. Confirma en tu cuenta si acepta verificar una sola dirección sin dominio.
+  - **Resend** (`EMAIL_API_PROVIDER=resend`): plan gratuito de 100 correos al día. Sin dominio verificado solo puede enviar al correo de tu propia cuenta, con `EMAIL_FROM=onboarding@resend.dev`; sirve para la demo si reservas con tu propio correo.
+  - Variables en el servicio `worker`: `EMAIL_API_PROVIDER`, `EMAIL_API_KEY`, `EMAIL_FROM`. La clave se guarda solo en Railway, nunca en el repositorio.
+  - El botón de correo de prueba del panel sigue usando SMTP.
 
 ## 6. Comprobación de punta a punta
 
