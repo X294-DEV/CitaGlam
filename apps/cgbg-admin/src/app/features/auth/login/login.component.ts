@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -20,8 +20,9 @@ export class LoginComponent implements OnInit {
   private notificationService = inject(NotificationService);
 
   loginForm: FormGroup;
-  errorMessage: string | null = null;
-  isLoading = false;
+  // La app es zoneless: lo que cambia al responder el servidor debe ser una señal para que la vista se repinte.
+  errorMessage = signal<string | null>(null);
+  isLoading = signal(false);
   turnstileSiteKey: string | null = null;
 
   constructor() {
@@ -61,8 +62,8 @@ export class LoginComponent implements OnInit {
 
   onSubmit() {
     if (this.loginForm.valid) {
-      this.isLoading = true;
-      this.errorMessage = null;
+      this.isLoading.set(true);
+      this.errorMessage.set(null);
 
       const { email, password, remember } = this.loginForm.value;
 
@@ -81,11 +82,21 @@ export class LoginComponent implements OnInit {
           });
         },
         error: (err) => {
-          this.isLoading = false;
-          this.errorMessage = err.error?.message || 'Credenciales inválidas o error de conexión.';
+          this.isLoading.set(false);
+          this.errorMessage.set(this.loginErrorMessage(err));
         }
       });
     }
+  }
+
+  /** Mensaje visible para un inicio de sesión fallido (401, 429, sin conexión, etc.). */
+  private loginErrorMessage(err: { status?: number; error?: { message?: string | string[] } }): string {
+    if (err.status === 0) {
+      return 'No se pudo conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.';
+    }
+    const message = err.error?.message;
+    if (Array.isArray(message)) return message.join(' ');
+    return message || 'Credenciales inválidas o error de conexión.';
   }
 
   async onForgotPassword() {
