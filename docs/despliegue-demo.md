@@ -1,4 +1,4 @@
-# Despliegue de la demo — Vercel, Neon y backend con contenedor
+# Despliegue de la demo — Vercel, Neon y Railway
 
 Guía para publicar CitaGlam como demo (issue #65). Todo lo marcado como **verificado** se probó en local con la imagen y la base reales; lo marcado como **por probar** necesita las cuentas de cada plataforma.
 
@@ -16,7 +16,7 @@ Panel (Angular) ───────────┘        ▲
 | --- | --- | --- |
 | Cliente público | Vercel | Proyecto con raíz `apps/cgbg-client` |
 | Panel | Vercel | Proyecto con raíz `apps/cgbg-admin` (`vercel.json` ya incluido) |
-| Backend y worker | Servicio con contenedor (Render, Railway, Fly…) | `docker/Dockerfile.prod`, dos servicios con la misma imagen |
+| Backend y worker | Railway | `docker/Dockerfile.prod`, dos servicios con la misma imagen |
 | Base de datos | Neon | Dos URLs: agrupada y directa |
 | Cola y token de pago | PostgreSQL | pg-boss y tabla `PaymentLink`. **No hay Redis ni RabbitMQ.** |
 
@@ -26,7 +26,7 @@ El backend no cabe en Vercel: es un servidor continuo y guarda comprobantes en d
 
 1. **Neon** (hecho en el proyecto de pruebas; para la demo conviene un proyecto nuevo).
 2. **Vercel** (dos proyectos).
-3. **Plataforma de contenedores** (dos servicios: `backend` y `worker`).
+3. **Railway** (dos servicios: `backend` y `worker`). Prueba única de 5 USD sin tarjeta durante 30 días; después, plan Hobby de 5 USD al mes. Confirma las cifras en railway.com/pricing.
 4. **Proveedor SMTP** para el correo del link de pago (Gmail con contraseña de aplicación, Resend, Brevo…).
 5. **Cloudflare Turnstile** con las llaves reales y el dominio de la demo.
 
@@ -64,16 +64,26 @@ node --env-file=.env.local -r tsx/cjs scripts/seed-demo.ts
 
 El backend también aplica las migraciones pendientes al arrancar (ver más abajo), así que el primer paso solo es necesario para sembrar.
 
-## 2. Backend y worker (imagen `docker/Dockerfile.prod`)
+## 2. Backend y worker en Railway (imagen `docker/Dockerfile.prod`)
 
-Una sola imagen; cada servicio cambia el comando. **Verificado:** la imagen compila, el backend migra solo y responde, el worker arranca y pg-boss crea sus colas.
+Una sola imagen; cada servicio cambia el comando. **Verificado en local:** la imagen compila, el backend migra solo y responde, el worker arranca y pg-boss crea sus colas. **Por probar:** el despliegue en Railway.
 
-| Servicio | Comando |
+| Servicio | Comando de arranque |
 | --- | --- |
-| backend | (el de la imagen) `prisma migrate deploy` y luego la API |
+| backend | Ninguno: usa el de la imagen (`prisma migrate deploy` y luego la API) |
 | worker | `node apps/cgbg-worker/dist/apps/cgbg-worker/src/main.js` |
 
-Dockerfile: `docker/Dockerfile.prod`, contexto: la raíz del repositorio. El backend escucha en `PORT` (3001 por defecto); configura el chequeo de salud en `GET /auth/config/public`.
+Pasos en Railway:
+
+1. **New Project → Deploy from GitHub repo** y elige este repositorio. Crea el primer servicio (`backend`).
+2. En el servicio, **Settings → Build**: Builder = *Dockerfile*. Si Railway no encuentra el archivo, agrega la variable `RAILWAY_DOCKERFILE_PATH=docker/Dockerfile.prod`. El `railway.json` de la raíz declara lo mismo como respaldo; si Railway lo ignora, la variable basta. Contexto: la raíz del repositorio (no cambies el *Root Directory*).
+3. **Settings → Networking → Generate Domain**: obtienes una URL `https://….up.railway.app`. Esa es la URL pública del backend. Railway define `PORT` solo; el backend ya lo lee.
+4. **Settings → Deploy → Healthcheck Path**: `/auth/config/public` (solo en el backend).
+5. **Variables**: las de la tabla de abajo.
+6. Duplica el servicio (o crea otro con el mismo repositorio) y llámalo `worker`. En **Settings → Deploy → Custom Start Command** pon el comando del worker. **Sin dominio público y sin healthcheck**: el worker no atiende HTTP.
+7. Las variables son por servicio: copia las que apliquen al worker o usa referencias del tipo `${{backend.WEB_URL}}`.
+
+Con un comando personalizado en una imagen Docker, Railway no expande variables de entorno; el del worker no las necesita.
 
 Los scripts `start:prod` de los `package.json` de backend y worker apuntan a `dist/main`, que no existe; no los uses. La ruta correcta es la de la tabla.
 
@@ -127,7 +137,7 @@ Los scripts `start:prod` de los `package.json` de backend y worker apuntan a `di
 
 - **Comprobantes en disco temporal:** el contenedor pierde los archivos en cada reinicio. Para la demo basta; después conviene almacenamiento de objetos.
 - **Primera reserva tras un arranque contra Neon:** puede dar 500 (issue #70, transacción que expira). Haz una reserva de calentamiento antes de la demo, o espera a que se corrija.
-- **Servicios gratuitos que se duermen** (por ejemplo Render gratuito): la primera petición tarda unos 50 s. Despierta el backend antes de presentar.
-- **El worker puede ser de pago** en algunas plataformas. Si no, hay que ejecutar el worker junto al backend o usar un plan mínimo.
+- **Crédito de Railway:** la prueba de 5 USD dura 30 días o hasta gastarse. Con backend y worker encendidos solo la semana de la entrega alcanza de sobra; si la demo debe seguir en línea después, hace falta el plan Hobby. Revisa el consumo en el panel de Railway.
+- **Dominio:** no hace falta comprar uno. Vercel da `*.vercel.app` y Railway da `*.up.railway.app`. No verificado: si Cloudflare Turnstile acepta esos dominios para llaves reales; si no, para la demo se pueden usar las llaves de prueba oficiales de Cloudflare, que funcionan en cualquier dominio.
 - **WhatsApp** no está incluido (issue #61, opcional).
 - Las URLs de Neon muestran un aviso de `pg` sobre `sslmode=require`; es informativo. Con `sslmode=verify-full` desaparece.
