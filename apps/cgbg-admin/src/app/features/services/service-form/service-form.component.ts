@@ -22,7 +22,7 @@ export class ServiceForm implements OnInit {
   @Output() saved = new EventEmitter<void>();
 
   form: FormGroup;
-  isLoading = false;
+  isLoading = signal(false);
   errorMessage = signal<string | null>(null);
 
   readonly colorPresets = [
@@ -60,7 +60,8 @@ export class ServiceForm implements OnInit {
 
   onSubmit() {
     if (this.form.valid) {
-      this.isLoading = true;
+      this.isLoading.set(true);
+      this.errorMessage.set(null);
       const raw = this.form.value;
       const data = {
         name: raw.name,
@@ -78,11 +79,11 @@ export class ServiceForm implements OnInit {
 
       request.subscribe({
         next: () => {
-          this.isLoading = false;
+          this.isLoading.set(false);
           this.saved.emit();
         },
         error: (err) => {
-          this.isLoading = false;
+          this.isLoading.set(false);
           if (err.status === 403) {
             this.errorMessage.set(err.error?.message || 'Has alcanzado el límite de tu plan actual. Por favor, actualiza tu suscripción.');
           } else {
