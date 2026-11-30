@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, Output, OnInit, inject } from '@angular/core';
+import { Component, EventEmitter, Input, Output, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { LucideAngularModule, X, Tag, ListOrdered } from 'lucide-angular';
@@ -20,7 +20,8 @@ export class CategoryForm implements OnInit {
   @Output() saved = new EventEmitter<void>();
 
   form: FormGroup;
-  isLoading = false;
+  // Zoneless: debe ser señal para que la vista se repinte cuando responde el servidor.
+  isLoading = signal(false);
 
   constructor() {
     this.form = this.fb.group({
@@ -38,7 +39,7 @@ export class CategoryForm implements OnInit {
 
   onSubmit() {
     if (this.form.valid) {
-      this.isLoading = true;
+      this.isLoading.set(true);
       const data = this.form.value;
       
       const request = this.category 
@@ -47,11 +48,11 @@ export class CategoryForm implements OnInit {
 
       request.subscribe({
         next: () => {
-          this.isLoading = false;
+          this.isLoading.set(false);
           this.saved.emit();
         },
         error: (err) => {
-          this.isLoading = false;
+          this.isLoading.set(false);
           alert(err.error?.message || 'Error al guardar la categoría.');
         }
       });

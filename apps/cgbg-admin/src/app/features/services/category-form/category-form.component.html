@@ -32,10 +32,10 @@
       </div>
 
       <div class="form-footer">
-        <button type="button" class="btn-text" (click)="onCancel()" [disabled]="isLoading">Cancelar</button>
-        <button type="submit" class="btn-primary" [disabled]="form.invalid || isLoading">
-          <span *ngIf="!isLoading">{{ category ? 'Guardar Cambios' : 'Crear Categoría' }}</span>
-          <span *ngIf="isLoading">Guardando...</span>
+        <button type="button" class="btn-text" (click)="onCancel()" [disabled]="isLoading()">Cancelar</button>
+        <button type="submit" class="btn-primary" [disabled]="form.invalid || isLoading()">
+          <span *ngIf="!isLoading()">{{ category ? 'Guardar Cambios' : 'Crear Categoría' }}</span>
+          <span *ngIf="isLoading()">Guardando...</span>
         </button>
       </div>
     </form>
