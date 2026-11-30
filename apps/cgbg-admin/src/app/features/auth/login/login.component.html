@@ -50,13 +50,13 @@
           <a href="javascript:void(0)" (click)="onForgotPassword()" class="forgot-link">¿Olvidaste tu contraseña?</a>
         </div>
 
-        <div *ngIf="errorMessage" class="error-banner">
-          {{ errorMessage }}
+        <div *ngIf="errorMessage()" class="error-banner" role="alert">
+          {{ errorMessage() }}
         </div>
 
-        <button type="submit" class="btn-primary" [disabled]="loginForm.invalid || isLoading">
-          <span *ngIf="!isLoading">Iniciar Sesión</span>
-          <span *ngIf="isLoading">Cargando...</span>
+        <button type="submit" class="btn-primary" [disabled]="loginForm.invalid || isLoading()">
+          <span *ngIf="!isLoading()">Iniciar Sesión</span>
+          <span *ngIf="isLoading()">Cargando...</span>
         </button>
       </form>
 
